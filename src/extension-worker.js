@@ -3,6 +3,8 @@ import {conversationRef,refKey} from './conversation-ref.js';
 import {McpConfigStore} from './mcp-store.js';
 import { createI18n } from './i18n.js';
 
+const SETTINGS_KEY = 'pi-tab-settings';
+
 async function actionLocale() {
   const saved = await chrome.storage.local.get('pi-tab-language');
   return createI18n({mode:saved['pi-tab-language'] || 'auto',languages:await chrome.i18n.getAcceptLanguages()});
@@ -16,6 +18,7 @@ const siteOf = url => {
   return parsed.hostname.toLowerCase();
 };
 let openingEngine;
+let settingsWriteQueue = Promise.resolve();
 const pageTools = new Map();
 const workerEpoch=crypto.randomUUID();
 
@@ -148,8 +151,16 @@ const mcpStore=new McpConfigStore({
   },
 });
 
+const ENGINE_CALL_METHODS = new Set([
+  'initialize', 'listChats', 'getSettings', 'listModels', 'listProviders',
+  'saveProvider', 'deleteProvider', 'saveModel', 'deleteModel',
+  'auth', 'getPreferences', 'setPreferences',
+  'mcpConfig', 'getMcpServer', 'getMcpVariables', 'refreshMcp',
+  'previewMcpImport', 'changeMcpConfig', 'setMcpConfig',
+]);
+
 chrome.runtime.onMessage.addListener((message,sender,respond) => {
-  if(message.target==='engine'||message.type==='shared-config-updated'||message.type==='tab-closed'||message.type==='mcp-update-guard'||message.type==='target-invalidated'||message.target==='continuations')return false;
+  if(message.target==='engine'||message.type==='shared-config-updated'||message.type==='settings-updated'||message.type==='tab-closed'||message.type==='mcp-update-guard'||message.type==='target-invalidated'||message.target==='continuations')return false;
   let continuationForwarded=false;
   (async()=>{
     if(message.type==='document-hello') {
@@ -209,21 +220,25 @@ chrome.runtime.onMessage.addListener((message,sender,respond) => {
       if(message.operation==='delete'&&value.replacementRef)subscribe(value.replacementRef,target,message.viewId);
       return value;
     }
+    if(message.type==='settings-get'){
+      if(!internal(sender))throw Error('INTERNAL_ONLY');
+      const saved=await chrome.storage.local.get(SETTINGS_KEY);
+      return saved[SETTINGS_KEY]||null;
+    }
+    if(message.type==='settings-set'){
+      if(!internal(sender))throw Error('INTERNAL_ONLY');
+      const write=settingsWriteQueue.catch(()=>{}).then(async()=>{
+        await chrome.storage.local.set({[SETTINGS_KEY]:message.settings});
+        return message.settings;
+      });
+      settingsWriteQueue=write.catch(()=>{});
+      return write;
+    }
     if(message.type==='shared-config'){
-      if(message.operation==='get')return chrome.storage.local.get(['profiles','providers','mcp','mcpRevision']);
+      if(message.operation==='get')return chrome.storage.local.get(['mcp','mcpRevision']);
       if(message.operation==='mcp-preview')return mcpStore.preview(message.input,message.choices);
       if(message.operation==='mcp-change')return mcpStore.change(message.request);
-      // Only write fields owned by this operation: an old model snapshot must
-      // never overwrite a newer MCP document during an asynchronous save.
-      const saved=await chrome.storage.local.get(['profiles','providers']);
-      let patch;
-      if(message.operation==='profile-save')patch={profiles:[...(saved.profiles||[]).filter(item=>item.id!==message.profile.id),message.profile]};
-      else if(message.operation==='provider-save')patch={providers:[...(saved.providers||[]).filter(item=>item.id!==message.provider.id),message.provider]};
-      else if(message.operation==='replace')patch={profiles:message.profiles,providers:message.providers};
-      else throw new Error('未知设置操作。');
-      await chrome.storage.local.set(patch);
-      await chrome.runtime.sendMessage({type:'shared-config-updated',...patch});
-      return true;
+      throw new Error('未知设置操作。');
     }
     if(message.type==='identity'){
       const tabId=sender.tab?.id;
@@ -233,7 +248,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond) => {
     }
     if(message.type==='engine-call'){
       const target=senderTarget(sender,message.workerEpoch),tabId=target.tabId;
-      if(!['initialize','listChats','manageModels','auth','getPreferences','setPreferences','listModels','listProviders','saveProvider','mcpConfig','getMcpServer','getMcpVariables','refreshMcp','previewMcpImport','changeMcpConfig','setMcpConfig'].includes(message.method))throw Error('USE_CONVERSATION_REF');
+      if(!ENGINE_CALL_METHODS.has(message.method))throw Error('USE_CONVERSATION_REF');
       return engineCall(siteOf(sender.tab.url),tabId,message.method,message.args,message.chatId,message.name);
     }
     if(message.type==='cancel-page-tool'){
@@ -322,12 +337,21 @@ chrome.runtime.onMessage.addListener((message,sender,respond) => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || !changes['pi-tab-language']) return;
-  void (async () => {
-    const title = (await actionLocale()).t('打开 Pi Tab');
-    await chrome.action.setTitle({title});
-    for (const tab of await chrome.tabs.query({})) await chrome.action.setTitle({tabId:tab.id,title});
-  })();
+  if (area !== 'local') return;
+  if (changes['pi-tab-language']) {
+    void (async () => {
+      const title = (await actionLocale()).t('打开 Pi Tab');
+      await chrome.action.setTitle({title});
+      for (const tab of await chrome.tabs.query({})) await chrome.action.setTitle({tabId:tab.id,title});
+    })();
+  }
+  if (changes[SETTINGS_KEY]) {
+    void (async () => {
+      if (chrome.offscreen && await chrome.offscreen.hasDocument()) {
+        await chrome.runtime.sendMessage({ type: 'settings-updated', settings: changes[SETTINGS_KEY].newValue || null }).catch(() => {});
+      }
+    })();
+  }
 });
 
 // A startup notification requests a fresh proof from live content scripts. Only

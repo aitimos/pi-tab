@@ -32,7 +32,7 @@ try{
   browser=await chromium.launchPersistentContext(join(directory,'profile'),{headless:true,executablePath:process.env.PI_TAB_TEST_CHROME||chromium.executablePath(),viewport:{width:1280,height:1000},args:['--no-sandbox','--no-proxy-server',`--disable-extensions-except=${extension}`,`--load-extension=${extension}`]});
   browser.setDefaultTimeout(15000);
   const worker=browser.serviceWorkers()[0]||await browser.waitForEvent('serviceworker');
-  await worker.evaluate(base=>chrome.storage.local.set({profiles:[{id:'draft',api:'openai-completions',baseUrl:base+'/v1',apiKey:'test-only',model:'fixture',thinking:'off',reasoning:false,input:['text','image']}],providers:[],'pi-tab-language':'zh-CN'}),base);
+  await worker.evaluate(base=>{const now=Date.now();return chrome.storage.local.set({'pi-tab-settings':{version:2,providers:[{id:'p1',name:'Draft',api:'openai-completions',baseUrl:base+'/v1',authMode:'api_key',apiKey:'test-only',updatedAt:now}],models:[{id:'draft',providerId:'p1',model:'fixture',thinking:'off',reasoning:false,input:['text','image'],updatedAt:now}],defaultModelId:'draft',defaultModelUpdatedAt:now,preferences:{},removed:{providers:{},models:{}}},'pi-tab-language':'zh-CN'});},base);
   page=await browser.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(base+'/source');
   const tabId=await worker.evaluate(async url=>{
     const [tab]=await chrome.tabs.query({url});await chrome.storage.session.set({['active:'+tab.id]:true});
@@ -180,7 +180,7 @@ try{
     await isolated(outcome=>{
       const send=chrome.runtime.sendMessage.bind(chrome.runtime);
       chrome.runtime.sendMessage=(message,callback)=>{
-        if(message.type==='continuation-call'&&message.operation==='agent'&&message.name==='prompt'){
+        if(message.type==='continuation-call'&&message.operation==='agent'&&message.name==='submit'){
           chrome.runtime.sendMessage=send;
           return send(message,response=>{window.__draftRelease=()=>{delete window.__draftRelease;callback(outcome==='unknown'?{ok:false,code:'RECONNECT_REVIEW_HISTORY',error:'Connection lost after submission',notSubmitted:false}:response);};});
         }

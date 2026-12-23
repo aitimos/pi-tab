@@ -13,7 +13,7 @@ Built on Pi Durable, Pi Tab brings an agent into the webpage you are browsing. O
 - **Open with a click**: the bookmark contains the Agent runtime and needs no extension or server deployment. A Chrome extension is also available.
 - **Work directly on the page**: use page content and the DOM to analyze, click, fill forms, and debug JavaScript in your current browser context.
 - **Keep your conversations**: history stays on your device and can be reopened. Pi Durable supports unfinished task recovery; extension background runs survive webpage reloads.
-- **Choose your models**: add multiple providers and models, switch from the composer, and set thinking levels supported by each model.
+- **Smart model setup & auto-adaptation**: manage providers and models inside one flat **Pi settings → Model** view; automatically adapts context window, max output tokens, reasoning, and vision capabilities across official and custom proxy/relay endpoints; edits hot-reload immediately without losing saved keys, and deleting models never blocks reading conversation history.
 
 ## Features
 
@@ -22,7 +22,7 @@ Built on Pi Durable, Pi Tab brings an agent into the webpage you are browsing. O
 | Reading and extraction | Summarize pages, extract tables and lists, and organize data as JSON or CSV |
 | Page interaction and debugging | Click, fill forms, inspect DOM and styles, and execute JavaScript |
 | Files and images | Attach text and code files, drop files, or paste images with a vision-capable model |
-| Follow-up messages | Add tasks while a reply is running, edit the queue, or prioritize a message to steer the current task |
+| Deterministic queue & visible errors | Explicit **Steer / Queue** buttons (and `Alt/Ctrl/⌘+Enter` for steer) while running, with promote/demote/edit/cancel, live retry countdown banner, durable error cards, and kept-queue recovery |
 | Formatted replies | Markdown headings, lists, tables, quotes, and code blocks; copying preserves the original Markdown |
 | Edge sidebar | Dock to either edge to collapse on mouse leave and expand on hover; active drafts stay open |
 | Conversation management | Generate titles automatically, see running status, switch or delete conversations, and open another task in a new window |
@@ -30,7 +30,7 @@ Built on Pi Durable, Pi Tab brings an agent into the webpage you are browsing. O
 | Linux tools (extension only) | Each conversation gets its own Linux for `bash/read/grep/edit` command execution and file operations |
 | MCP tools | Manage servers or import single and batch JSON in **Pi settings → MCP** and let the model use tools from remote MCP servers |
 | Chinese and English | Follow your browser language or switch in settings without interrupting conversations or tasks |
-| Appearance and preferences | Follow the page or system theme, or choose light or dark; drag, resize, minimize, and dock windows at the edge |
+| Appearance and preferences | Follow the page or system theme, or choose light or dark; drag, resize, minimize, and dock windows; extension theme, language, window size, and model settings persist and hot-sync across sites |
 
 Try: “Summarize this page,” “Turn this table into CSV,” or “Find out why this page scrolls horizontally.”
 
@@ -46,7 +46,7 @@ Choose an API type, then a supported authentication method: API key, no authenti
 2. Drag the **Pi Tab** button to your bookmarks bar.
 3. Open a webpage, click the bookmark, and enter a task.
 
-No extension is required. Configure the installer before saving the bookmark to carry all saved models and providers, including their keys and your current default selection, to other sites. Changes made on a webpage stay on that site and do not update existing bookmarks.
+No extension is required. Configure the installer before saving the bookmark to carry all saved models, providers, and preferences to other sites; timestamp-based LWW merging with tombstones lets newer bookmarks hot-update visited sites while preventing older bookmarks from overwriting newer local edits.
 
 ### Chrome extension
 

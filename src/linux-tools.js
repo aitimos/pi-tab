@@ -1,7 +1,7 @@
 import {defineTool} from '@earendil-works/pi-durable';
 import {createBashTool,createReadTool,createEditTool} from '@earendil-works/pi-durable/tools';
 import {getOrThrow} from '@earendil-works/pi-durable/env';
-import {Type} from 'typebox';
+import {bool,int,obj,opt,str} from '@earendil-works/pi-schema';
 import picomatch from 'picomatch';
 
 export function createLinuxTools() {
@@ -13,10 +13,10 @@ export function createLinuxTools() {
     defineTool({
       name:'grep',
       description:'Search this conversation’s Linux files with BusyBox grep. Supports POSIX extended regex or literal matching, glob filtering, case folding and context lines. Returns paths and line numbers. Does not apply .gitignore or support ripgrep-specific syntax. Defaults to /workspace, 100 matches and 50 KiB of output. Directory symlinks are not traversed.',
-      parameters:Type.Object({
-        pattern:Type.String(),path:Type.Optional(Type.String()),glob:Type.Optional(Type.String()),
-        ignoreCase:Type.Optional(Type.Boolean()),literal:Type.Optional(Type.Boolean()),
-        context:Type.Optional(Type.Integer({minimum:0})),limit:Type.Optional(Type.Integer({minimum:1})),
+      parameters:obj({
+        pattern:str(),path:opt(str()),glob:opt(str()),
+        ignoreCase:opt(bool()),literal:opt(bool()),
+        context:opt(int({minimum:0})),limit:opt(int({minimum:1})),
       }),
       outputLimits:{maxBytes:51200,maxLines:Number.MAX_SAFE_INTEGER,retain:'head'},
       async execute({pattern,path='.',glob,ignoreCase=false,literal=false,context:around=0,limit=100},api,context) {

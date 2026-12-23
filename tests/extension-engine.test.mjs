@@ -6,12 +6,14 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {readMcpJson,mcpVariableReferences} from '../src/mcp-config.js';
+import {createRemoteSettingsStore} from '../src/settings-store.js';
 import {test} from 'node:test';
 
 async function engineFixture() {
   const tools=new Map([['page_snapshot',{name:'page_snapshot'}]]);
   const requests=[];
   let sharedMcp=null;
+  let storedSettings=null;
   const listeners=[];
   const running=new Set();
   const stopped=[];
@@ -26,9 +28,11 @@ async function engineFixture() {
     setMcpConfig:async(input,options)=>{mcp.push({input,options});return {raw:typeof input==='string'?JSON.parse(input):input,servers:[],problems:[]};},
     mcpConfig:async()=>({text:'{"mcpServers":{}}',raw:{mcpServers:{}},servers:[],problems:[]}),
     refreshMcp:async()=>({servers:[],problems:[]}),
-    Type:{Object:x=>x,String:()=>({}),Integer:()=>({}),Optional:x=>x},
+    getSettings:async()=>({version:2,providers:[],models:[],defaultModelId:null,preferences:{}}),
+    modelUsage:()=>[...running].map(id=>`m-${id}`),
+    schema:{obj:x=>x,str:()=>({}),int:()=>({}),opt:x=>x},
     busyFor:id=>running.has(id),configFor:()=>({model:'test'}),
-    replaceModelSettings(){},resume(){},
+    resume(){},
     tools:()=>[...tools.values()],unregisterTool:name=>tools.delete(name),registerTool:tool=>tools.set(tool.name,tool),
     onEvent:listener=>listeners.push(listener),listChats:async()=>[{id:1},{id:2}],
     selectChat:async id=>{pi.conversation={id};},
@@ -40,13 +44,15 @@ async function engineFixture() {
     onMessage:{addListener:fn=>{messageHandler=fn;}},
     sendMessage:async request=>{
       requests.push(request);
-      if(request.type==='shared-config'){if(request.operation==='mcp-change'){sharedMcp=request.request.operation.value;return {ok:true,value:{saved:true}};}return {ok:true,value:{profiles:[],providers:[],mcp:sharedMcp}};}
+      if(request.type==='settings-get')return {ok:true,value:storedSettings};
+      if(request.type==='settings-set'){storedSettings=request.settings;return {ok:true,value:storedSettings};}
+      if(request.type==='shared-config'){if(request.operation==='mcp-change'){sharedMcp=request.request.operation.value;return {ok:true,value:{saved:true}};}return {ok:true,value:{mcp:sharedMcp}};}
       if(request.type==='page-tool')return {ok:true,value:{tabId:request.tabId}};
       if(failure)return {ok:false,error:failure};
       return {ok:true,value:{tabs:[]}};
     },
   }};
-  vm.runInNewContext((await readFile('src/extension-engine.js','utf8')).replace(/^import .*;$/gm,''),{continuationErrorMessage,Continuations,conversationRef,refKey,HistoryIndex:class {async reconcile(){}},readMcpJson,mcpVariableReferences,structuredClone,createLinuxEnvironments:()=>({get(){},delete(){},dispose(){}}),createLinuxTools:()=>[],PiConsolePlugin:{install:()=>pi,createId,inspectRuntime:async()=>({tasks:[],submissions:[]})},chrome,Map,Set,crypto:globalThis.crypto,AbortController,btoa:value=>Buffer.from(value).toString('base64')});
+  vm.runInNewContext((await readFile('src/extension-engine.js','utf8')).replace(/^import .*;$/gm,''),{continuationErrorMessage,Continuations,conversationRef,refKey,HistoryIndex:class {async reconcile(){}},readMcpJson,mcpVariableReferences,structuredClone,createLinuxEnvironments:()=>({get(){},delete(){},dispose(){}}),createLinuxTools:()=>[],PiConsolePlugin:{install:()=>pi,createId,createRemoteSettingsStore,inspectRuntime:async()=>({tasks:[],submissions:[]})},chrome,Map,Set,crypto:globalThis.crypto,AbortController,btoa:value=>Buffer.from(value).toString('base64')});
   const send=(method,chatId,tabId,args=[],name)=>new Promise(resolve=>messageHandler({target:'engine',site:'example.com',method,chatId,tabId,args,name},{},resolve));
   await send('initialize',undefined,10);
   const target=tabId=>({tabId,documentId:'doc-'+tabId,origin:'https://example.com',url:'https://example.com/',nonce:'nonce-'+tabId,routeEpoch:0});
@@ -106,13 +112,13 @@ test('a shared configuration update reconnects MCP servers in the running engine
 });
 
 
-test('credential changes stay in the engine and broadcast only a settings notification',async()=>{
+test('settings_changed broadcasts redacted public settings with site metadata',async()=>{
   const {emit,requests}=await engineFixture();
-  emit({type:'config_saved',profile:{id:'profile',apiKey:'PRIVATE_SENTINEL',headers:{Authorization:'PRIVATE_SENTINEL'}}});
-  emit({type:'provider_saved',provider:{id:'provider',apiKey:'PRIVATE_SENTINEL'}});
-  const events=requests.filter(request=>request.type==='engine-event');
-  assert.equal(events.length,2);assert.ok(!JSON.stringify(events).includes('PRIVATE_SENTINEL'));
-  assert.ok(events.every(request=>request.event.type==='models_changed'));
+  emit({type:'settings_changed',chatConfigs:{1:{id:'m1',model:'gpt-4o',hasApiKey:true}},settings:{version:2,providers:[{id:'p1',hasApiKey:true}],models:[],defaultModelId:'m1',preferences:{}}});
+  const events=requests.filter(request=>request.type==='engine-event'&&request.event.type==='settings_changed');
+  assert.equal(events.length,1);
+  assert.equal(events[0].event.site,'example.com');
+  assert.ok(!JSON.stringify(events).includes('apiKey'));
 });
 
 

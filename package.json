@@ -33,18 +33,18 @@
     "test:drafts": "node scripts/test-draft-recovery.mjs"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.4.0",
-    "@earendil-works/pi-ai": "1.4.0",
-    "@earendil-works/pi-durable": "1.4.0",
+    "@earendil-works/chord": "1.11.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-durable": "1.11.0",
+    "@earendil-works/pi-schema": "1.11.0",
     "marked": "18.1.2",
     "picomatch": "4.0.7",
-    "sval": "0.6.12",
-    "typebox": "1.3.27"
+    "sval": "0.6.12"
   },
   "devDependencies": {
     "@radix-ui/colors": "3.0.0",
     "agent-browser": "0.34.0",
-    "esbuild": "0.25.12",
+    "esbuild": "0.28.2",
     "playwright": "1.57.0",
     "terser": "5.44.1"
   }

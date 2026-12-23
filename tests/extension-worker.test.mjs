@@ -7,7 +7,7 @@ import {McpConfigStore} from '../src/mcp-store.js';
 import {createI18n} from '../src/i18n.js';
 import {conversationRef,refKey} from '../src/conversation-ref.js';
 async function fixture(){
-  const session=new Map(),calls=[],pageCalls=[];
+  const session=new Map(),local=new Map(),storageListeners=[],calls=[],pageCalls=[];
   const tabs=new Map([[10,{id:10,windowId:100,url:'https://www.example.com/a',title:'A'}],[11,{id:11,windowId:101,url:'https://other.example/b',title:'B'}]]);
   let onMessage,onUpdated,onRemoved,onClick,focusTarget=null;const heldTools=new Map();
   const chrome={runtime:{id:'extension',getURL:path=>'chrome-extension://extension/'+path,onMessage:{addListener:f=>onMessage=f},sendMessage:async message=>{
@@ -21,7 +21,22 @@ async function fixture(){
   windows:{update:async(id,change)=>{calls.push({windowId:id,change});}},
   offscreen:{hasDocument:async()=>true},scripting:{executeScript:async()=>{}},
   tabs:{onUpdated:{addListener:f=>onUpdated=f},onRemoved:{addListener:f=>onRemoved=f},query:async()=>[...tabs.values()],get:async id=>tabs.get(id),update:async(id,change)=>Object.assign(tabs.get(id),change),sendMessage:async(id,message,options)=>{pageCalls.push({id,message,options});if(message.type==='execute-tool'&&message.name==='held')return new Promise(resolve=>heldTools.set(message.requestId,resolve));if(message.type==='cancel-tool')heldTools.get(message.requestId)?.({ok:false,error:'cancelled'});return {ok:true,value:'result'};}},
-  storage:{onChanged:{addListener(){}},local:{get:async()=>({})},session:{get:async key=>({[key]:session.get(key)}),set:async values=>{for(const [key,value]of Object.entries(values))session.set(key,value);},remove:async key=>session.delete(key)}}};
+  storage:{
+    onChanged:{addListener:f=>storageListeners.push(f)},
+    local:{
+      get:async key=>{
+        if(typeof key==='string')return {[key]:local.get(key)};
+        if(Array.isArray(key))return Object.fromEntries(key.map(k=>[k,local.get(k)]));
+        return Object.fromEntries(local);
+      },
+      set:async values=>{
+        const changes={};
+        for(const [k,v] of Object.entries(values)){changes[k]={oldValue:local.get(k),newValue:v};local.set(k,v);}
+        for(const fn of storageListeners)fn(changes,'local');
+      },
+    },
+    session:{get:async key=>({[key]:session.get(key)}),set:async values=>{for(const [key,value]of Object.entries(values))session.set(key,value);},remove:async key=>session.delete(key)},
+  }};
   const source=(await readFile('src/extension-worker.js','utf8')).replace(/^import .*;$/gm,'');
   const boot=()=>vm.runInNewContext(source,{continuationErrorMessage,chrome,McpConfigStore,conversationRef,refKey,createI18n,crypto:globalThis.crypto,URL,AbortController,setTimeout,console});boot();
   const sender=id=>({id:'extension',frameId:0,documentId:'doc-'+id,url:tabs.get(id).url,tab:tabs.get(id)});
@@ -119,4 +134,18 @@ test('return to execution page focuses its existing tab and window without bindi
   assert.equal(f.calls.at(-1).windowId,101);assert.equal(f.calls.at(-1).change.focused,true);
   assert.equal(f.calls.slice(before).filter(m=>['continue','agent'].includes(m.operation)).length,0);
   assert.equal((await f.send({type:'focus-target',ref,viewId:'missing'},10)).ok,false);
+});
+
+test('settings-set persists serialized settings, rejects non-internal senders, and broadcasts settings-updated once',async()=>{
+  const f=await fixture();await f.hello(10);
+  assert.equal((await f.send({type:'settings-get'},10)).ok,false);
+  const payload={version:2,providers:[{id:'p1',api:'openai-completions',baseUrl:'https://api.example.com/v1',apiKey:'secret',updatedAt:1}],models:[],defaultModelId:null,preferences:{maxRetries:2},removed:{providers:{},models:{}}};
+  assert.equal((await f.send({type:'settings-set',settings:payload},10)).ok,false);
+  const res=await f.send({type:'settings-set',settings:payload},f.internal);
+  assert.equal(res.ok,true);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual((await f.send({type:'settings-get'},f.internal)).value,payload);
+  const broadcasts=f.calls.filter(c=>c.type==='settings-updated');
+  assert.equal(broadcasts.length,1);
+  assert.deepEqual(broadcasts[0].settings,payload);
 });

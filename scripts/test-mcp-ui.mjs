@@ -146,7 +146,7 @@ try{
   const editedUrl=legacyUrl+'&scope=orders%2Fsearch';
   const legacy={mcpServers:{docs:{url:legacyUrl,headers:{Authorization:'Bearer ${TOKEN}'},custom:{keep:1}},broken:{url:17},local:{command:'npx'}},env:{TOKEN:'ENV_SENTINEL'},customRoot:{keep:true}};
   await page.evaluate(value=>{
-    const saved=JSON.parse(localStorage.getItem('pi-tab-site-settings'));saved.mcp=value;localStorage.setItem('pi-tab-site-settings',JSON.stringify(saved));
+    const saved=JSON.parse(localStorage.getItem('pi-tab-mcp')||'{}');saved.mcp=value;localStorage.setItem('pi-tab-mcp',JSON.stringify(saved));
   },legacy);
   await page.reload();await view(page).locator('#settings:enabled').waitFor();await settings(page);await waitConnected(page);
   await checkUrlPrivacy(page,'docs',legacyUrl,()=>page.evaluate(()=>pi.exportMcpConfig()),'12-bookmark-url-hidden');

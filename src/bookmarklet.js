@@ -1,4 +1,13 @@
-export function createBookmarklet(source, { openChat, config, profiles = [], providers = [], mcp } = {}) {
+export function createBookmarklet(source, { openChat, settings, mcp } = {}) {
+  const hasSettings = Boolean(
+    settings && (
+      settings.providers?.length ||
+      settings.models?.length ||
+      Object.keys(settings.preferences || {}).length ||
+      Object.keys(settings.removed?.providers || {}).length ||
+      Object.keys(settings.removed?.models || {}).length
+    )
+  );
   const code = `void(globalThis.__piTabRetryBookmark=async()=>{try{
     let pi=window.pi?.__piConsolePlugin?window.pi:window.__piTabAgent?.__piConsolePlugin?window.__piTabAgent:null;
     if(!pi){
@@ -12,8 +21,7 @@ export function createBookmarklet(source, { openChat, config, profiles = [], pro
       delete globalThis.__piTabIndependentStorage;
     }
     await pi.ready;
-    ${profiles.length ? `pi.importProfiles(${JSON.stringify(profiles)});` : ''}
-    ${providers.length ? `pi.importProviders(${JSON.stringify(providers)});` : ''}
+    ${hasSettings ? `await pi.importSettings(${JSON.stringify(settings)});` : ''}
     ${mcp && Object.keys(mcp.mcpServers || {}).length ? `await pi.importMcpConfig(${JSON.stringify(mcp)});` : ''}
     ${openChat ? `const launch={};
     if(!window.__piQuickChatOverlay){
@@ -23,11 +31,13 @@ export function createBookmarklet(source, { openChat, config, profiles = [], pro
       const running=(previous?.busy&&previous)||chats.find(chat=>chat.busy);
       if(running)launch.chatId=running.id;
       else if(previous){
-        if((await pi.agent(previous.id).history()).entries.length){launch.newAgent=true;launch.inheritFrom=previous.id;}
+        const view=await pi.agent(previous.id).view();
+        const hasEntries=view.items.some(item=>item.kind==='entry'&&['pi.user','pi.assistant','pi-tab.agent-message','pi-tab.error'].includes(item.entry.kind));
+        if(hasEntries){launch.newAgent=true;launch.inheritFrom=previous.id;}
         else launch.chatId=previous.id;
       }
     }
-    await (${openChat.toString()})(${JSON.stringify(config || {})},launch);` : ''}
+    await (${openChat.toString()})(launch);` : ''}
   }catch(error){
     console.error('[Pi Tab]',error);
     const notice=document.createElement('div');

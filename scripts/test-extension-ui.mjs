@@ -451,11 +451,11 @@ try {
     assert.equal(await evaluate(`${root}.getElementById('setup-model-select').value`),'test-model');
     assert.equal(await evaluate(`(()=>{const r=${root},shell=r.getElementById('shell').getBoundingClientRect(),save=r.getElementById('start').getBoundingClientRect();return save.bottom<=shell.bottom&&save.top>shell.top})()`),true);
     await click('start');
-    await browser('wait','--fn',`${root}.getElementById('chat').style.display==='flex'`);
+    await browser('wait','--fn',`${root}.getElementById('chat').hidden===false`);
   });
   await check('text-only models reject images with an inline explanation',async()=>{
     await attachFiles(true,false);
-    await browser('wait','--fn',`${root}.getElementById('attachment-error').textContent.includes(${JSON.stringify(en?'does not support images':'不支持图片')})`);
+    await browser('wait','--fn',`${root}.getElementById('composer-error').textContent.includes(${JSON.stringify(en?'does not support images':'不支持图片')})`);
     assert.equal(await evaluate(`${root}.getElementById('attachments').children.length`),0);
   });
   await browser('tab',controllerPage);
@@ -473,19 +473,23 @@ try {
     assert.equal(afterChats.value.length,beforeChats.value.length+1);
     const created=afterChats.value.find(chat=>!beforeChats.value.some(old=>old.id===chat.id));
     assert.ok(created);
-    const history=await evaluate(`chrome.runtime.sendMessage({target:'engine',site:'127.0.0.1',method:'agent',chatId:${created.id},name:'history'})`);
+    const history=await evaluate(`chrome.runtime.sendMessage({target:'continuations',operation:'agent',ref:{ownerSite:'127.0.0.1',conversationId:${created.id}},name:'history',args:[]})`);
     assert.equal(history.ok,true);assert.equal(history.value.entries.length,0);
   });
   await browser('tab',sourcePage);
   await click('settings');
-  await browser('wait','--fn',`${root}.getElementById('preferences').style.display==='flex'`);
-  await check('theme belongs to settings and applies immediately',async()=>{
+  await browser('wait','--fn',`${root}.getElementById('settings-panel').hidden===false`);
+  await click('settings-general-tab');
+  await browser('wait','--fn',`${root}.getElementById('preferences').hidden===false`);
+  await check('theme belongs to settings, applies immediately and persists globally in chrome.storage.local',async()=>{
     assert.equal(await evaluate(`${root}.getElementById('theme').closest('form').id`),'preferences');
     const theme=await evaluate(`${root}.getElementById('shell').dataset.theme`);
     const next=theme==='light'?'dark':'light';
     await evaluate(`(()=>{const select=${root}.getElementById('theme');select.value='${next}';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     assert.equal(await evaluate(`${root}.getElementById('shell').dataset.theme`),next);
-    assert.equal(await evaluate(`localStorage.getItem('pi-tab-theme')`),next);
+    await browser('tab',controllerPage);
+    await browser('wait','--fn',`(async()=> (await chrome.storage.local.get('pi-tab-theme'))['pi-tab-theme']===${JSON.stringify(next)})()`);
+    await browser('tab',sourcePage);
     await evaluate(`document.documentElement.style.colorScheme='${theme}'`);
     assert.equal(await evaluate(`${root}.getElementById('shell').dataset.theme`),next);
     await evaluate(`(()=>{const select=${root}.getElementById('theme');select.value='auto';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -522,7 +526,7 @@ try {
   });
   await evaluate(`${root}.getElementById('preferences-back').scrollIntoView({block:'nearest'})`);
   await click('preferences-back');
-  assert.equal(await evaluate(`${root}.getElementById('preferences').style.display`),'none');
+  assert.equal(await evaluate(`${root}.getElementById('settings-panel').hidden`),true);
   await check('provider creation leads to searchable models with reasoning defaults',async()=>{
     await click('model-settings');
     await click('model-menu-add');
@@ -531,7 +535,7 @@ try {
     assert.equal(await evaluate(`${root}.getElementById('manual-model-status').textContent`),'');
     await browser('screenshot',join(directory,'model-choices.png'));
     await click('manual-add-provider');
-    await click('model-dialog-close');
+    await click('provider-form-back');
     assert.equal(await evaluate(`${root}.getElementById('manual-model-form').hidden`),false);
     await click('manual-add-provider');
     await browser('screenshot',join(directory,'add-provider.png'));
@@ -544,11 +548,12 @@ try {
     assert.equal(await evaluate(`${root}.getElementById('manual-model-reasoning').checked`),true);
     assert.ok(await evaluate(`${root}.getElementById('manual-model-thinking').options.length>1`));
     await browser('screenshot',join(directory,'add-model.png'));
+    await evaluate(`${root}.getElementById('manual-model-options').open=true`);
     await evaluate(`${root}.getElementById('manual-model-reasoning').click()`);
     assert.equal(await evaluate(`${root}.getElementById('manual-model-thinking').closest('label').hidden`),true);
     await evaluate(`${root}.getElementById('manual-model-reasoning').click()`);
     assert.equal(await evaluate(`${root}.getElementById('manual-model-thinking').closest('label').hidden`),false);
-    await click('manual-add-provider');await click('model-dialog-close');
+    await click('manual-add-provider');await click('provider-form-back');
     assert.equal(await evaluate(`${root}.getElementById('manual-model-id').value`),'test-reasoning');
     await browser('set','media','dark');
     await browser('screenshot',join(directory,'add-model-dark.png'));
@@ -563,7 +568,7 @@ try {
   await check('composer text and attachment icon share a left edge',async()=>{
     const delta=await evaluate(`(()=>{const r=${root};return Math.abs(r.getElementById('message-input').getBoundingClientRect().left-r.querySelector('#attach svg').getBoundingClientRect().left)})()`);
     assert.ok(delta<1);
-    assert.equal(await evaluate(`${root}.getElementById('attachment-error').textContent`),'');
+    assert.equal(await evaluate(`${root}.getElementById('composer-error').textContent`),'');
     await browser('screenshot',join(directory,'composer.png'));
   });
   await check('attachments, automatic title updates and persistence survive an engine restart',async()=>{
@@ -611,8 +616,8 @@ try {
     await browser('wait','--fn',`${root}.getElementById('manual-model-status').textContent.includes(${JSON.stringify(en?'Authentication failed':'认证失败')})`);
     await evaluate(`${root}.getElementById('manual-model-id').value='custom-model'`);
     assert.equal(await evaluate(`${root}.querySelector('#manual-model-form [type=submit]').disabled`),false);
-    await click('model-dialog-close');
-    assert.equal(await evaluate(`${root}.getElementById('model-dialog').hidden`),true);
+    await click('preferences-back');
+    assert.equal(await evaluate(`${root}.getElementById('settings-panel').hidden`),true);
     failModels=false;
   });
   await click('chat-switch');
@@ -656,6 +661,7 @@ try {
     await evaluate(`${root}.getElementById('message-input').value='Pending draft 中文'`);
     const before=await evaluate(`${root}.getElementById('chat-messages').textContent`);
     await click('settings');
+    await click('settings-general-tab');
     for(const locale of ['en','zh-CN',language]) {
       await evaluate(`${root}.querySelector('[data-language="${locale}"]').click()`);
       assert.equal(await evaluate(`${root}.getElementById('shell').dataset.busy`),'true');
@@ -670,22 +676,15 @@ try {
     await browser('tab',controllerPage);
   });
   const deliverEvent=event=>evaluate(`(async()=>{const [tab]=await chrome.tabs.query({url:${JSON.stringify(url+'*')}});const [proof]=await chrome.scripting.executeScript({target:{tabId:tab.id},world:'ISOLATED',func:()=>window.__uiEventEpoch});if(!proof.result)throw Error('No verified worker epoch observed');await chrome.tabs.sendMessage(tab.id,{type:'engine-event',workerEpoch:proof.result,ref:{ownerSite:'127.0.0.1',conversationId:${currentId}},event:${JSON.stringify({...event,conversationId:currentId})}});})()`);
-  await check('Durable snapshot with a live run preserves the running indicator',async()=>{
-    await deliverEvent({type:'snapshot',run:{inputs:[1]}});
-    await browser('tab',sourcePage);
-    assert.equal(await evaluate(`${root}.querySelector('[data-chat-id="${chatAttribute(currentId)}"] .chat-running').hidden`),false);
-    await browser('tab',controllerPage);
-  });
-  await check('agent queue and delayed completion preserve a live run and its output',async()=>{
+  await check('Durable live update with an active run preserves the running indicator and streaming output',async()=>{
     const deliver=deliverEvent;
-    await deliver({type:'message_start',message:{role:'assistant',content:[{type:'text',text:'Before'}]}});
+    await deliver({type:'conversation_live',busy:true,live:{run:{inputs:[1]},generation:{message:{role:'assistant',content:[{type:'text',text:'Before'}]}}},queued:[]});
     await browser('tab',sourcePage);
     try {
       await browser('wait','--fn',`${root}.querySelector('.streaming .bubble')?.textContent==='Before'`);
+      assert.equal(await evaluate(`${root}.querySelector('[data-chat-id="${chatAttribute(currentId)}"] .chat-running').hidden`),false);
       await browser('tab',controllerPage);
-      await deliver({type:'agent_task_queued'});
-      await deliver({type:'message_update',changes:[{type:'text_delta',contentIndex:0,delta:' after'}]});
-      await deliver({type:'agent_task_done'});
+      await deliver({type:'conversation_live',busy:true,live:{run:{inputs:[1]},generation:{message:{role:'assistant',content:[{type:'text',text:'Before after'}]}}},queued:[]});
       await browser('tab',sourcePage);
       await browser('wait','--fn',`${root}.querySelector('.streaming .bubble')?.textContent==='Before after'`);
       assert.equal(await evaluate(`${root}.querySelectorAll('.streaming').length`),1);
@@ -700,7 +699,7 @@ try {
     await attachFiles();
     await browser('wait','--fn',`${root}.getElementById('attachments').children.length===2`);
     await evaluate(`${root}.getElementById('message-input').value='Queued files';${root}.getElementById('message-input').dispatchEvent(new Event('input',{bubbles:true}))`);
-    await click('send');
+    await click('send-follow-up');
     await browser('wait','--fn',`${root}.querySelector('[data-queue-id] .message-image')!==null`);
     const menuTrigger=await evaluate(`(()=>{const button=${root}.querySelector('[data-queue-id] .queue-more');button.scrollIntoView({block:'nearest'});const r=button.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
     await browser('mouse','move',String(Math.round(menuTrigger.x)),String(Math.round(menuTrigger.y)));
@@ -822,7 +821,7 @@ try {
     await click('model-settings');await click('model-menu-add');await click('manual-add-provider');
     assert.equal(await evaluate(`(()=>{const r=${root},body=r.querySelector('#provider-form .form-body');return body.scrollWidth===body.clientWidth})()`),true);
     await browser('screenshot',join(directory,'narrow-provider.png'));
-    await click('model-dialog-close');await click('model-dialog-close');
+    await click('preferences-back');
     await browser('set','viewport','1280','900');
   });
   await check('reduced motion docks without leaving an animation running',async()=>{
@@ -864,8 +863,8 @@ try {
       const refs=await saved();
       const originalId=refs[0].conversationId;
       const history=await engine('agent',[],originalId,'history');
-      const config=await engine('agent',[],originalId,'savedConfig');
-      assert.equal(history.ok,true);assert.equal(config.ok,true);
+      const models=await engine('listModels');
+      assert.equal(history.ok,true);assert.equal(models.ok,true);
       await browser('tab',sourcePage);
       assert.equal(refs.length,total);
       assert.equal(new Set(refs.map(ref=>JSON.stringify(ref))).size,total);
@@ -889,7 +888,7 @@ try {
       const reopened=await saved();assert.equal(reopened.length,1);
       assert.ok(refs.some(ref=>JSON.stringify(ref)===JSON.stringify(reopened[0])));
       assert.deepEqual(await engine('agent',[],originalId,'history'),history);
-      assert.deepEqual(await engine('agent',[],originalId,'savedConfig'),config);
+      assert.deepEqual(await engine('listModels'),models);
       await browser('tab',sourcePage);
       await browser('reload');await activate(false);
       assert.equal(await count(),1);assert.deepEqual(await saved(),reopened);
@@ -923,7 +922,8 @@ try {
         assert.equal(await evaluate('window.scrollY'),before);
         await browser('screenshot',join(directory,new URL(page).hostname+'.png'));
         await click('settings');
-        await browser('wait','--fn',`${root}.getElementById('preferences').style.display==='flex'`);
+        await click('settings-general-tab');
+        await browser('wait','--fn',`${root}.getElementById('preferences').hidden===false`);
         for(const theme of ['dark','light','auto']) {
           await evaluate(`(()=>{const select=${root}.getElementById('theme');select.value='${theme}';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
           if(theme!=='auto')assert.equal(await evaluate(`${root}.getElementById('shell').dataset.theme`),theme);

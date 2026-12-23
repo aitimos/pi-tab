@@ -60,7 +60,7 @@ async function history(page){await menu(page);await view(page).locator('#choose-
 async function selected(page){await page.locator('iframe[title="历史对话"]').waitFor({state:'detached'});await view(page).locator('#chat-messages').filter({hasText:'ORIGINAL_TASK_CONTEXT'}).waitFor();}
 async function send(page,text){await view(page).locator('#message-input').fill(text);await view(page).locator('#send').click();await view(page).locator('#abort').waitFor({state:'hidden'});}
 try{
-  await worker.evaluate(async base=>{await chrome.storage.local.set({profiles:[{id:'fixture',api:'openai-completions',baseUrl:base+'/v1',apiKey:'test-only',model:'fixture',thinking:'off',reasoning:false}],providers:[]});},base);
+  await worker.evaluate(async base=>{const now=Date.now();await chrome.storage.local.set({'pi-tab-settings':{version:2,providers:[{id:'p1',name:'Fixture',api:'openai-completions',baseUrl:base+'/v1',authMode:'api_key',apiKey:'test-only',updatedAt:now}],models:[{id:'fixture',providerId:'p1',model:'fixture',thinking:'off',reasoning:false,input:['text'],updatedAt:now}],defaultModelId:'fixture',defaultModelUpdatedAt:now,preferences:{},removed:{providers:{},models:{}}}});},base);
   const a=await browser.newPage();await activate(a,base+'/source');await send(a,'ORIGINAL_TASK_CONTEXT');
   await a.waitForFunction(()=>document.querySelector('[data-pi-overlay]')?.shadowRoot?.getElementById('chat-messages').textContent.includes('REMEMBERED_ORIGINAL_CONTEXT'));
   await a.screenshot({path:join(output,'source.png')});

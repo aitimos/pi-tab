@@ -92,7 +92,7 @@ try{
   let result=await call('bash',{command:`printf 'one\\r\\n中文 needle\\r\\nthree\\r\\nneedle end\\r\\n' > ${quote(path)}; printf 'stream-first\\n'; sleep 0.3; printf 'stream-last\\n'`});
   assert.equal(result.isError,false);assert.match(text(result),/stream-first[\s\S]*stream-last/);
   assert.ok(['bash','read','grep','edit'].every(name=>requests[0].tools.some(t=>t.function.name===name)));
-  assert.ok((await evaluate('toolEvents')).some(e=>e.type==='tool_execution_update'&&e.output));
+  assert.ok((await evaluate('toolEvents')).some(e=>(e.live||e.view?.live)?.tools?.some(t=>t.output)));
   result=await call('read',{path,offset:2,limit:2});assert.equal(result.isError,false);assert.match(text(result),/中文 needle[\s\S]*three/);assert.doesNotMatch(text(result),/needle end/);
   result=await call('grep',{pattern:'NEEDLE',ignoreCase:true,glob:'*.txt',context:1});assert.equal(result.isError,false);assert.match(text(result),/quoted.txt:2: 中文 needle/);assert.match(text(result),/quoted.txt:4: needle end/);
   result=await call('edit',{path,edits:[{oldText:'中文 needle',newText:'中文 changed'}]});assert.equal(result.isError,false);assert.match(result.details.diff,/中文 changed/);
@@ -119,7 +119,7 @@ try{
   await call('bash',{command:`printf '%s' '${png}' | base64 -d > pixel.png`});
   result=await call('read',{path:'pixel.png'});assert.equal(result.isError,false);assert.equal(result.content.find(p=>p.type==='image')?.data,png);
   await evaluate(`globalThis.toolEvents=[];globalThis.pendingLinux=(${extensionTestRpc.toString()})(${JSON.stringify({target:'engine',site:'127.0.0.1',tabId:sourceTab,method:'agent',chatId:source,name:'prompt',args:[command('bash',{command:'printf before-stop; sleep 30'})]})});true`);
-  await browser('wait','--fn',`toolEvents.some(e=>e.type==='tool_execution_update'&&JSON.stringify(e.output).includes('before-stop'))`);
+  await browser('wait','--fn',`toolEvents.some(e=>(e.live||e.view?.live)?.tools?.some(t=>String(t.output||'').includes('before-stop')))`);
   await engine('agent',[],source,'abort');
   await evaluate('pendingLinux');
   result=await call('bash',{command:'printf after-stop'});assert.equal(text(result),'after-stop');
@@ -166,7 +166,7 @@ try{
   result=await call('bash',{command:`test ! -e ${quote(path)}; printf recovered`});assert.equal(text(result),'recovered');
   await call('bash',{command:`printf temporary > ${quote(path)}`});
   await evaluate(`globalThis.toolEvents=[];globalThis.lostRun=(${extensionTestRpc.toString()})(${JSON.stringify({target:'engine',site:'127.0.0.1',tabId:sourceTab,method:'agent',chatId:source,name:'prompt',args:[command('bash',{command:'printf marker > /workspace/replayed; printf before-reload; sleep 30'})]})}).catch(error=>({error:error.message}));true`);
-  await browser('wait','--fn',`toolEvents.some(e=>e.type==='tool_execution_update'&&JSON.stringify(e.output).includes('before-reload'))`);
+  await browser('wait','--fn',`toolEvents.some(e=>(e.live||e.view?.live)?.tools?.some(t=>String(t.output||'').includes('before-reload')))`);
   // Recreating the offscreen page has the same RAM reset as extension reload.
   await evaluate(`chrome.offscreen.closeDocument()`);
   await evaluate(`chrome.offscreen.createDocument({url:'engine.html',reasons:['WORKERS'],justification:'Verify Linux reset after background recreation'})`);

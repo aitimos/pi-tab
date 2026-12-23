@@ -24,7 +24,7 @@ const apis = [...new Set(catalog.map(model => model.api))].map(id => ({
 await mkdir('dist', { recursive: true });
 const browserTransports={
       // Bedrock's browser path uses the AWS SDK's fetch transport. Its static
-      // Node-only proxy imports must not pull net/tls into the standalone bundle.
+      // Node-only proxy and credential imports must not pull net/tls/fs into the standalone bundle.
       name: 'browser-only-transports',
       setup(builder) {
         builder.onResolve({ filter: /^(@smithy\/node-http-handler|http-proxy-agent|https-proxy-agent)$/ }, args => ({ path: args.path, namespace: 'node-transport' }));
@@ -33,6 +33,35 @@ const browserTransports={
             export { NodeTransport as NodeHttpHandler, NodeTransport as HttpProxyAgent, NodeTransport as HttpsProxyAgent };`,
           loader: 'js',
         }));
+        builder.onResolve({ filter: /^@aws-sdk\/credential-provider-node$/ }, args => ({ path: args.path, namespace: 'node-aws-cred' }));
+        builder.onLoad({ filter: /.*/, namespace: 'node-aws-cred' }, () => ({
+          contents: `export function defaultProvider() { return async () => { throw new Error('AWS ambient Node credentials are not available in this browser.'); }; }`,
+          loader: 'js',
+        }));
+      },
+    };
+// pi-ai 1.11 pulls newer openai/anthropic SDKs whose top-level client classes instantiate
+// dozens of unrelated endpoints (audio, realtime, batches, containers, skills, etc.).
+// Stub unused SDK resource modules so the standalone bookmarklet stays well below Chrome's 2 MB URL cap.
+const pruneUnusedSdkResources = {
+      name: 'prune-unused-sdk-resources',
+      setup(builder) {
+        builder.onLoad({ filter: /node_modules\/openai\/resources\/.+\.mjs$/ }, async args => {
+          const rel = args.path.split('node_modules/openai/resources/')[1];
+          if (rel === 'index.mjs' || rel === 'shared.mjs' || rel.startsWith('chat/') || rel.startsWith('responses/')) return;
+          const src = await readFile(args.path, 'utf8');
+          const exports = [...src.matchAll(/export (?:class|function|const) (\w+)/g)].map(m => m[1]);
+          if (!exports.length) return;
+          return { contents: exports.map(name => `export class ${name} {}`).join('\n'), loader: 'js' };
+        });
+        builder.onLoad({ filter: /node_modules\/@anthropic-ai\/sdk\/resources\/.+\.mjs$/ }, async args => {
+          const rel = args.path.split('node_modules/@anthropic-ai/sdk/resources/')[1];
+          if (rel === 'index.mjs' || rel === 'shared.mjs' || rel === 'messages.mjs' || rel.startsWith('messages/') || rel === 'beta/beta.mjs' || rel === 'beta/index.mjs' || rel.startsWith('beta/messages')) return;
+          const src = await readFile(args.path, 'utf8');
+          const exports = [...src.matchAll(/export (?:class|function|const) (\w+)/g)].map(m => m[1]);
+          if (!exports.length) return;
+          return { contents: exports.map(name => `export class ${name} {}`).join('\n'), loader: 'js' };
+        });
       },
     };
 const oauthPlugin={
@@ -46,8 +75,11 @@ const oauthPlugin={
           const name=args.path.split('/').at(-1).replace('.models.js','');
           if(!names.includes(name))return;
           const source=await readFile(args.path,'utf8');
-          const exported=source.match(/export const (\w+)/)[1];
-          return {contents:`import {nativeCatalog} from '#native-catalog';export const ${exported}=nativeCatalog[${JSON.stringify(name)}];`,resolveDir:root};
+          const exported=[...source.matchAll(/export const (\w+)/g)].map(m=>m[1]);
+          if(!exported.length)return;
+          const primary=exported[0];
+          const extras=exported.slice(1).map(sym=>`export const ${sym}={};`).join('');
+          return {contents:`import {nativeCatalog} from '#native-catalog';export const ${primary}=nativeCatalog[${JSON.stringify(name)}];${extras}`,resolveDir:root};
         });
         builder.onLoad({filter:/auth\/oauth\/load\.js$/},()=>({contents:names.map(name=>`export const load${{'anthropic':'Anthropic','openai-codex':'OpenAICodex','github-copilot':'GitHubCopilot','kimi-coding':'KimiCoding','meta':'Meta','xai':'Xai'}[name]}OAuth=async()=> (await import('./${name}.js')).${{'anthropic':'anthropic','openai-codex':'openaiCodex','github-copilot':'githubCopilot','kimi-coding':'kimiCoding','meta':'meta','xai':'xai'}[name]}OAuth;`).join('\n'),resolveDir:root+'auth/oauth'}));
         // Pi's Codex browser login uses Node only to generate the OAuth state.
@@ -81,6 +113,8 @@ await build({
   outfile: 'dist/pi-console.js',
   logLevel: 'info',
   plugins: [
+    browserTransports,
+    pruneUnusedSdkResources,
     {name:'oauth-url',setup(builder){builder.onResolve({filter:/^#oauth-url$/},()=>({path:'url',namespace:'oauth-url'}));builder.onLoad({filter:/.*/,namespace:'oauth-url'},()=>({contents:`export default 'https://aitimos.github.io/pi-tab/oauth/${oauthHash}.js';`}));}},
     {
       name: 'pi-catalog',
@@ -119,8 +153,8 @@ const chatCss = originalChat.match(/const chatStyles = `([\s\S]*?)`;/)[1];
 const packedCss = gzipSync((await transform(chatCss,{loader:'css',minify:true})).code,{level:9}).toString('base64');
 const packedChat = originalChat.replace(/const chatStyles = `[\s\S]*?`;/, () => `const chatStyles = await new Response(new Blob([Uint8Array.from(atob('${packedCss}'), c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).text();`);
 const chatSource = (await minify(packedChat,{compress:{passes:2},mangle:true,format:{comments:false,ascii_only:true}})).code;
-// Check the actual chat bookmark too, with room for saved model credentials.
-const chatBookmark = createBookmarklet(source, { openChat:chatSource, config:{apiKey:'k'.repeat(16384)} });
+// Check the actual chat bookmark too, with room for saved v2 settings & credentials.
+const chatBookmark = createBookmarklet(source, { openChat:chatSource, settings:{ version:2, providers:[{ id:'p1', api:'openai-completions', baseUrl:'https://api.example.com/v1', apiKey:'k'.repeat(16384), updatedAt:1 }], models:[], defaultModelId:null, preferences:{}, removed:{ providers:{}, models:{} } } });
 console.log(`聊天书签长度：${chatBookmark.length} 个字符（含 16 KB 配置预留）`);
 const landingLocale = await readFile('src/locales/landing.en.json', 'utf8');
 const builtHtml = html

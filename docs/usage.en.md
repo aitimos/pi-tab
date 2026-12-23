@@ -24,7 +24,9 @@ Try these prompts:
 - “Convert the table on this page to CSV.”
 - “Find out why this page scrolls horizontally and fix it.”
 
-At desktop widths, press `Enter` to send or `Shift+Enter` for a new line; use the send button on narrow screens. Messages sent during a reply wait until the current task finishes (`followUp`). Hold or right-click the send button and choose **Send with priority** (`steer`) to deliver a message after all tools in the current round finish, before the next model request. During a text-only reply, it waits for that reply to finish. Priority messages do not interrupt an active model request or tool. Queued messages can be edited, canceled, or promoted to priority messages.
+At desktop widths, press `Enter` to send or `Shift+Enter` for a new line; use the send button on narrow screens. While a reply is running, explicit **Steer** and **Queue** buttons appear beside Stop (or press `Alt/Ctrl/⌘+Enter` for steer). Queued messages (`followUp`) run after the current task finishes; priority messages (`steer`) intervene after all tools in the current round finish, before the next model request (or after a text-only reply finishes, without aborting active requests or tools). Queued messages can be edited, canceled, promoted to steer, or demoted to follow-up.
+
+Model errors (401/403/404/5xx or network failures) render durable inline error cards in the transcript (with a quick link to check model settings, surviving reloads), retryable failures show a live countdown banner, and when **After failed run** is set to keep the queue, a recovery bar (**Send remaining / Clear**) appears above the composer.
 
 The top **新对话** button starts a blank conversation in the current window. **新开窗口** opens another blank conversation with the same model configuration. You can switch conversations while tasks run; a ring on the right marks running conversations. To remove a conversation, click its trash icon, then **确认删除**. Stop running tasks first. Deleting the current conversation switches to another; deleting the last one creates a blank conversation.
 
@@ -64,11 +66,11 @@ Bookmark history belongs to the current origin. When another tab owns that histo
 
 Use a model that supports tool calling. Enter the API address and model name supplied by your provider.
 
-API types, endpoint suggestions, model metadata, and thinking levels come from the installed Pi SDK. Models are fetched from your service automatically. Retry with **获取模型** (Fetch models), or enter a model ID manually. Models labeled **目录参考** come from Pi's catalog and are not confirmed available for your account.
+API types, endpoint suggestions, protocol compatibility, model specs, and thinking levels come from the installed Pi SDK (Pi Durable 1.11.0 / Pi AI). Selecting or entering a model ID automatically adapts context window, max output tokens, reasoning, and vision (image input) via a 3-tier pipeline (remote `/models` metadata → Pi catalog exact/prefix-stripped/family match → safe defaults), including on custom proxies and relays, with an expandable override panel if needed. Models labeled **Catalog** come from Pi's catalog and are not confirmed available for your account.
 
-After the first reply, the current model generates a short conversation title in the background. It is saved and updated in the list without blocking input. Failed attempts keep the temporary title and retry after a later completed reply.
+After the first reply, the current model generates a short conversation title in the background without blocking input or model configuration changes. Failed attempts keep the temporary title and retry after a later completed reply.
 
-The lightweight model dropdown below the composer lists saved models and discovered models from the current provider. Choose **添加模型** (Add model) to select a provider inside the window. Use **添加提供商** (Add provider) beside the provider field to add a connection. Providers store a name, API type, URL, and key. Adding a model reuses a provider and offers model discovery, search, or a manually entered ID, with its own thinking settings. Changing models preserves the conversation. Model and thinking changes are disabled while that conversation runs, but you can switch conversations. Only supported thinking levels are listed; unknown models can have reasoning enabled manually. New conversations inherit the source conversation's model and thinking settings; there is no separate global default-model setting.
+The model dropdown below the composer switches saved and discovered models; all provider and model management lives inside one flat **Pi settings → Model** tab (no modal overlays). Editing a provider URL without re-entering the API key preserves the saved key, and changes hot-reload immediately without refreshing the page. Deleting all models or providers still lets you return to chat and read conversation history. Changing models preserves the conversation; switching is disabled while that conversation is actively running. New conversations inherit the source conversation's or default model's configuration.
 
 `google-vertex` uses a Vertex Express API key; `bedrock-converse-stream` uses a Bedrock API key; `openai-codex-responses` needs a valid Codex OAuth access token. Obtain credentials from the respective service; this page does not perform OAuth login or refresh.
 
@@ -144,6 +146,6 @@ Configuration example:
 
 ## Updates
 
-Bookmarks contain the code and configuration saved when you created them. Drag a new bookmark from the installer after an update or a configuration change; existing bookmarks do not update automatically.
+Bookmarks contain the code and v2 settings saved when you created them. Reopening a bookmark merges settings per record using timestamps and tombstones: newer bookmark settings hot-update visited sites, while older bookmarks never overwrite newer local edits or resurrect deleted entries. In extension mode, models, providers, preferences, language, theme, and window size all persist in `chrome.storage.local` and hot-sync across open sites. Drag a new bookmark from the installer after a code update.
 
 For the unpacked extension, replace the files in its original directory, reload it in `chrome://extensions`, and refresh the webpage. GitHub Releases do not automatically update installed extensions.

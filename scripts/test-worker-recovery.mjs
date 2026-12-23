@@ -92,7 +92,7 @@ async function restart(action,{closeEngine=false}={}){
   assert.ok(versions.some(item=>item.versionId===version.versionId&&item.runningStatus==='stopped'));
 }
 try{
-  await control.evaluate(base=>chrome.storage.local.set({profiles:[{id:'worker',api:'openai-completions',baseUrl:base+'/v1',apiKey:'test-only',model:'fixture',thinking:'off',reasoning:false}],providers:[]}),base);
+  await control.evaluate(base=>{const now=Date.now();return chrome.storage.local.set({'pi-tab-settings':{version:2,providers:[{id:'p1',name:'Worker',api:'openai-completions',baseUrl:base+'/v1',authMode:'api_key',apiKey:'test-only',updatedAt:now}],models:[{id:'worker',providerId:'p1',model:'fixture',thinking:'off',reasoning:false,input:['text'],updatedAt:now}],defaultModelId:'worker',defaultModelUpdatedAt:now,preferences:{},removed:{providers:{},models:{}}}});},base);
   const a=await browser.newPage(),b=await browser.newPage();await activate(a,base+'/execution');await activate(b,`http://localhost:${server.address().port}/observer`);
   await assert.rejects(()=>isolated(b,async()=>{await Promise.resolve();throw Object.assign(Error('injected asynchronous read failure'),{code:'TEST_ASYNC_READ'});}),error=>error.code==='TEST_ASYNC_READ'&&error.injectedStack.includes('injected asynchronous read failure'));
   for(const [code,failures,expectedCalls]of [['RECONNECT_REVIEW_HISTORY',1,2],['RECONNECT_REVIEW_HISTORY',2,2],['TEST_FATAL_READ',1,1]]){
@@ -116,7 +116,7 @@ try{
   assert.equal(requests.length,0,'read failure handling must never submit a message');
   record('isolated async errors retain diagnostics; only a transient pure read retries once');
   await a.evaluate(()=>document.documentElement.dataset.businessState='kept');
-  const identity=await isolated(a,()=>{window.__workerOriginalPi=window.__piTabAgent;const send=chrome.runtime.sendMessage.bind(chrome.runtime);chrome.runtime.sendMessage=(message,callback)=>{if(message.workerEpoch)window.__workerCurrentEpoch=message.workerEpoch;if(!window.__workerOldMessage&&message.type==='continuation-call'&&message.name==='prompt')window.__workerOldMessage=structuredClone(message);return send(message,callback);};return true;});
+  const identity=await isolated(a,()=>{window.__workerOriginalPi=window.__piTabAgent;const send=chrome.runtime.sendMessage.bind(chrome.runtime);chrome.runtime.sendMessage=(message,callback)=>{if(message.workerEpoch)window.__workerCurrentEpoch=message.workerEpoch;if(!window.__workerOldMessage&&message.type==='continuation-call'&&message.name==='submit')window.__workerOldMessage=structuredClone(message);return send(message,callback);};return true;});
   await send(a,'WORKER_ORIGINAL_CONTEXT');await choose(b);
   await choose(b,false);await closePicker(b);
   cdp=await browser.newCDPSession(a);cdp.on('ServiceWorker.workerVersionUpdated',event=>versions.push(...event.versions));await cdp.send('ServiceWorker.enable');
@@ -153,12 +153,12 @@ try{
 
   await ui(a).locator('#message-input').fill('HOLD_WORKER accepted once');await ui(a).locator('#send').click();
   while(!held.length)await a.waitForTimeout(20);
-  await ui(a).locator('#message-input').fill('QUEUED_WORKER accepted once');await ui(a).locator('#send').click();
+  await ui(a).locator('#message-input').fill('QUEUED_WORKER accepted once');await ui(a).locator('#send-follow-up').click();
   await ui(a).locator('[data-queue-id]').first().waitFor();
   const heldCount=requests.length;
   await restart(()=>readView(b));
   assert.equal(requests.length,heldCount,'an accepted request was replayed');
-  await ui(a).locator('#message-input').fill('BUSY_MUST_NOT_SEND');await ui(a).locator('#send').click();await ui(a).locator('#chat-messages').filter({hasText:'任务正在运行'}).waitFor();assert.equal(await ui(a).locator('#message-input').inputValue(),'BUSY_MUST_NOT_SEND');assert.equal(requests.length,heldCount);await a.screenshot({path:join(output,'busy-draft-preserved.png')});
+  await ui(a).locator('#message-input').fill('BUSY_MUST_NOT_SEND');await ui(a).locator('#send-follow-up').click();await ui(a).locator('#composer-error').filter({hasText:'任务正在运行'}).waitFor();assert.equal(await ui(a).locator('#message-input').inputValue(),'BUSY_MUST_NOT_SEND');assert.equal(requests.length,heldCount);await a.screenshot({path:join(output,'busy-draft-preserved.png')});
   held.shift()();await ui(a).locator('#abort').waitFor({state:'hidden'});await ui(a).locator('[data-queue-id]').waitFor({state:'detached'});
   const userContains=(input,text)=>input.messages.at(-1).role==='user'&&JSON.stringify(input.messages.at(-1).content).includes(text);
   assert.equal(requests.filter(input=>userContains(input,'HOLD_WORKER')).length,1);assert.equal(requests.filter(input=>userContains(input,'QUEUED_WORKER')).length,1);
